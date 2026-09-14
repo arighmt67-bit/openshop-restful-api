@@ -1,134 +1,63 @@
-# OpenShop RESTful API
+# OpenShop RESTful API on Google Cloud Run
 
-RESTful API untuk platform e-commerce, dibangun dengan **Python 3.10**, **Django 4.2 LTS**,
-dan **Django REST Framework**.
+[![CI/CD Cloud Run](https://github.com/arighmt67-bit/openshop-restful-api/actions/workflows/deploy-gcp.yml/badge.svg)](https://github.com/arighmt67-bit/openshop-restful-api/actions/workflows/deploy-gcp.yml)
+[![Release](https://img.shields.io/github/v/release/arighmt67-bit/openshop-restful-api?style=flat&color=2ea44f)](https://github.com/arighmt67-bit/openshop-restful-api/releases)
+[![Google Cloud Run](https://img.shields.io/badge/GCP-Cloud%20Run-4285F4?logo=google-cloud&logoColor=white)](https://cloud.google.com/run)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Setup
+Backend RESTful API untuk e-commerce catalog menggunakan Django REST Framework (DRF) yang di-deploy ke **Google Cloud Run (Serverless)** menggunakan pendekatan GitOps modern, Workload Identity Federation (Keyless Auth), dan arsitektur hemat biaya (Free Tier Compliance).
 
-```bash
-pipenv install
-pipenv shell
-python manage.py migrate
-python manage.py runserver
+---
+
+## 🏛️ Arsitektur Sistem
+
+```
+[ Developer / Git Push ]
+         │
+         ▼
+[ GitHub Actions Runner ]
+   ├── Step 1: Flake8 Code Quality & Unit Test Suite
+   ├── Step 2: Dockerfile Container Build Validation
+   ├── Step 3: Authenticate via GCP Workload Identity Federation (OIDC)
+   ├── Step 4: Build & Push OCI Image to Google Artifact Registry
+   └── Step 5: Rolling Deployment to Google Cloud Run
+         │
+         ▼
+[ Google Cloud Run (asia-southeast2 Jakarta) ]
+   ├── Autoscaling (min: 0, max: 2) -> 100% Rp 0 Free Tier
+   ├── In-Memory / SQLite Container Storage
+   └── Gunicorn WSGI HTTP Server
 ```
 
-Server berjalan di `http://127.0.0.1:8000`.
+---
 
-## Menjalankan pengujian
+## 🛡️ Standar Rilis & Kualitas (Engineering Standards)
 
-```bash
-python manage.py test
-```
+Mengikuti prinsip modern software delivery (Trunk-Based Development & Semantic Versioning):
+1. **Keyless Authentication**: Bebas dari risiko kebocoran Service Account Key JSON. Menggunakan **Workload Identity Federation (WIF OIDC)**.
+2. **Automated CI/CD**: Setiap commit ke branch `main` atau pembuatan git tag (`v*.*.*`) memicu unit test, container build, dan deploy otomatis.
+3. **Strict Zero-Cost Guardrails**:
+   * `--min-instances 0`: Container tidur total saat idle (Rp 0).
+   * `--max-instances 2`: Menghindari tagihan membengkak akibat traffic spike.
+   * `--memory 512Mi`: Ringan dan efisien.
+   * `--cpu-throttling`: Hanya hitung CPU saat request HTTP diproses.
 
-20 pengujian mencakup seluruh butir checklist (simpan, tampilkan, ubah, hapus, cari).
+---
 
-## Daftar Endpoint
+## 🚀 API Endpoints
 
-| Method | URL | Keterangan | Status sukses |
-|--------|-----|------------|---------------|
-| POST | `/products/` | Menyimpan produk baru | `201 Created` |
-| GET | `/products/` | Menampilkan seluruh produk | `200 OK` |
-| GET | `/products/?name=<kata>` | Mencari produk berdasarkan nama (case-insensitive) | `200 OK` |
-| GET | `/products/?location=<kata>` | Mencari produk berdasarkan lokasi (case-insensitive) | `200 OK` |
-| GET | `/products/{id}/` | Menampilkan detail produk + tautan HATEOAS | `200 OK` |
-| PUT | `/products/{id}/` | Mengubah data produk (penggantian utuh, seluruh field wajib) | `200 OK` |
-| PATCH | `/products/{id}/` | Mengubah sebagian data produk | `200 OK` |
-| DELETE | `/products/{id}/` | Menghapus produk (soft delete, `is_delete = true`) | `204 No Content` |
+| Method | Endpoint | Deskripsi | Status Code |
+| :---: | :--- | :--- | :---: |
+| `GET` | `/products/` | Mengambil seluruh katalog produk | `200 OK` |
+| `POST` | `/products/` | Menambahkan produk baru | `201 Created` |
+| `GET` | `/products/<id>/` | Mengambil detail spesifik produk | `200 OK` |
+| `PUT` | `/products/<id>/` | Memperbarui informasi produk | `200 OK` |
+| `DELETE` | `/products/<id>/` | Menghapus produk dari katalog | `204 No Content` |
 
-Seluruh endpoint juga dapat diakses **tanpa** trailing slash (mis. `POST /products`).
+---
 
-## Atribut Produk
+## 👤 Author & Maintainer
 
-| Field | Tipe | Keterangan |
-|-------|------|------------|
-| `id` | UUID | Dibuat otomatis, tidak dapat diubah |
-| `name` | string | Wajib |
-| `sku` | string | Wajib |
-| `description` | string | Wajib |
-| `shop` | string | Wajib |
-| `location` | string | Wajib |
-| `price` | integer | Wajib, tidak boleh negatif |
-| `discount` | integer | Opsional, default `0` |
-| `category` | string | Wajib |
-| `stock` | integer | Wajib, tidak boleh negatif |
-| `is_available` | boolean | Opsional, default `true` |
-| `is_delete` | boolean | Opsional, default `false` (penanda soft delete) |
-| `picture` | string | Opsional |
-
-## Contoh Penggunaan
-
-**Menyimpan produk**
-
-```bash
-curl -X POST http://127.0.0.1:8000/products/ \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Kaos Polos Hitam",
-    "sku": "KP-001",
-    "description": "Kaos katun combed 30s",
-    "shop": "Toko Aconk",
-    "location": "Jakarta",
-    "price": 75000,
-    "discount": 5,
-    "category": "Fashion",
-    "stock": 20
-  }'
-```
-
-Respons `201 Created`:
-
-```json
-{
-  "id": "c4689747-eeb5-427e-a67b-463f095101e7",
-  "name": "Kaos Polos Hitam",
-  "sku": "KP-001",
-  "description": "Kaos katun combed 30s",
-  "shop": "Toko Aconk",
-  "location": "Jakarta",
-  "price": 75000,
-  "discount": 5,
-  "category": "Fashion",
-  "stock": 20,
-  "is_available": true,
-  "is_delete": false,
-  "picture": "",
-  "_links": [
-    { "rel": "self",   "href": "http://127.0.0.1:8000/products/c4689747-.../", "action": "GET",    "types": ["application/json"] },
-    { "rel": "update", "href": "http://127.0.0.1:8000/products/c4689747-.../", "action": "PUT",    "types": ["application/json"] },
-    { "rel": "delete", "href": "http://127.0.0.1:8000/products/c4689747-.../", "action": "DELETE", "types": ["application/json"] }
-  ]
-}
-```
-
-**Menampilkan seluruh produk** — respons dibungkus dalam objek `products`:
-
-```json
-{ "products": [ { "id": "...", "name": "Kaos Polos Hitam", "...": "..." } ] }
-```
-
-**Mencari produk**
-
-```bash
-curl "http://127.0.0.1:8000/products/?name=kaos"
-curl "http://127.0.0.1:8000/products/?location=jakarta"
-```
-
-**Menghapus produk**
-
-```bash
-curl -X DELETE http://127.0.0.1:8000/products/{id}/
-```
-
-Penghapusan bersifat *soft delete*: `is_delete` diubah menjadi `true`, sehingga produk
-tidak lagi muncul pada daftar maupun pencarian, tetapi tetap dapat diakses lewat endpoint detail.
-
-## Penanganan Error
-
-Seluruh respons error dikembalikan dalam format JSON.
-
-| Kondisi | Status | Respons |
-|---------|--------|---------|
-| Data tidak valid / field wajib kosong | `400` | `{"name": ["This field is required."]}` |
-| Harga atau stok negatif | `400` | `{"price": ["Price must be a non-negative number."]}` |
-| Produk tidak ditemukan / id bukan UUID | `404` | `{"detail": "Not found."}` |
-| URL tidak dikenal | `404` | `{"detail": "Not found."}` |
+**Ari Rahmat Romadhon**  
+*Cloud, DevOps & Security Engineer*  
+- GitHub: [@arighmt67-bit](https://github.com/arighmt67-bit)

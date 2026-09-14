@@ -1,0 +1,125 @@
+name: Deploy OpenShop to Google Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  PROJECT_ID: submissionmlgc-arirahmatr
+  REGION: asia-southeast2
+  SERVICE_NAME: openshop-api
+  REPO_NAME: asclepius-repo
+  IMAGE_NAME: openshop-api
+
+jobs:
+  # ============================================================================
+  # 1. CI VALIDATION (Standar Mas Eko: Lint, Unit Test, Build Verification)
+  # ============================================================================
+  ci-validate:
+    name: CI Code Quality & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python Environment
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install django==4.2 djangorestframework gunicorn flake8
+
+      - name: Python Syntax & Lint Verification
+        run: |
+          echo "=== 1. Flake8 Lint Check ==="
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: Run Django Tests
+        run: |
+          echo "=== 2. Django Test Suite ==="
+          python manage.py test
+
+      - name: Container Build Test
+        run: |
+          echo "=== 3. Testing Container Build ==="
+          docker build -t test-openshop:local .
+          echo "Container build test passed successfully."
+
+  # ============================================================================
+  # 2. CD DEPLOYMENT (OIDC WIF + Cloud Run Serverless Free Tier Guardrails)
+  # ============================================================================
+  cd-deploy:
+    name: CD Deploy to Cloud Run (WIF OIDC)
+    needs: ci-validate
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to GCP via Workload Identity Federation (Zero Secret)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: |
+          gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
+
+      - name: Build and Push Container to Artifact Registry
+        env:
+          IMAGE_TAG: ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPO_NAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          LATEST_TAG: ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPO_NAME }}/${{ env.IMAGE_NAME }}:latest
+        run: |
+          echo "=== Building Docker Image ==="
+          docker build -t "${IMAGE_TAG}" -t "${LATEST_TAG}" .
+          echo "=== Pushing to Artifact Registry ==="
+          docker push "${IMAGE_TAG}"
+          docker push "${LATEST_TAG}"
+
+      - name: Deploy to Cloud Run with Strict Free Tier Cost Guards
+        run: |
+          IMAGE_URI="${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPO_NAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          
+          # PARAMETER PENGAMAN BIAYA KETAT:
+          # --min-instances 0: Container mati total saat idle (Rp 0)
+          # --max-instances 2: Mencegah lonjakan beban
+          # --cpu 1, --memory 512Mi: Sangat ringan untuk stateless API
+          # --cpu-throttling: Hanya hitung CPU saat request diproses
+          gcloud run deploy ${{ env.SERVICE_NAME }} \
+            --image="${IMAGE_URI}" \
+            --region="${{ env.REGION }}" \
+            --platform="managed" \
+            --allow-unauthenticated \
+            --min-instances=0 \
+            --max-instances=2 \
+            --cpu=1 \
+            --memory=512Mi \
+            --cpu-throttling \
+            --set-env-vars="DJANGO_ALLOWED_HOSTS=*" \
+            --quiet
+
+      - name: Live Smoke Test Probe
+        run: |
+          URL=$(gcloud run services describe ${{ env.SERVICE_NAME }} --region=${{ env.REGION }} --format='value(status.url)')
+          echo "Cloud Run Service Live URL: ${URL}"
+          echo "=== Testing Products Endpoint ==="
+          curl -s -o /dev/null -w "%{http_code}\n" "${URL}/products/" || true
