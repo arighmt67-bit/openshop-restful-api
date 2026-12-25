@@ -31,7 +31,7 @@ python manage.py test   # 24 tests
 ## Extras
 
 - `Dockerfile` to build the app as a container
-- A GitHub Actions workflow that runs flake8 and the tests, then deploys to Google Cloud Run. The Cloud Run service isn't kept running, so there's no live URL.
+- GitHub Actions: `ci.yml` runs flake8, the tests, and a Docker build on every push. `deploy-gcp.yml` deploys to Google Cloud Run, but only when triggered by hand. The Cloud Run service isn't kept running, so there's no live URL.
 
 ## Not covered
 

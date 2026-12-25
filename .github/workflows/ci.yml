@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  ci-validate:
+    name: CI Code Quality & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python Environment
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Python Syntax & Lint Verification
+        run: |
+          echo "=== 1. Flake8 Lint Check ==="
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: Run Django Tests
+        run: |
+          echo "=== 2. Django Test Suite ==="
+          python manage.py test
+
+      - name: Container Build Test
+        run: |
+          echo "=== 3. Testing Container Build ==="
+          docker build -t test-openshop:local .
+          echo "Container build test passed successfully."
